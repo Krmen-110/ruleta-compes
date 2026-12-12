@@ -38,14 +38,19 @@ li:last-child{border-bottom:0}
 li em{display:block;color:var(--mut);font-style:normal;font-size:14px}
 .vacio{padding:12px;color:var(--mut);background:var(--panel)}
 .jugada span{opacity:.6;text-decoration:line-through}
+.jugada.gano{border-left:4px solid #4CE3A4}
+.jugada.perdio{border-left:4px solid var(--red)}
+.btns{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
+button.on-gano{background:#4CE3A4;border-color:#4CE3A4;color:#0F1923}
+button.on-perdio{background:var(--red);border-color:var(--red);color:#fff}
 .acciones{display:flex;gap:8px;flex-wrap:wrap}
 </style>
 </head>
 <body>
 <main>
 <header>
-  <h1>Compe pero....</h1>
-  <p>Nueva dinamica en formato serie que espera durar mas de un mes</p>
+  <h1>Ruleta de compes</h1>
+  <p>Gira, juega la regla que salga y márcala para que no se repita.</p>
 </header>
 
 <div>
@@ -55,11 +60,12 @@ li em{display:block;color:var(--mut);font-style:normal;font-size:14px}
   </div>
   <button id="girar" class="primario">Girar</button>
   <div id="resultado" aria-live="polite">
-    <small>Toca jugar</small>
+    <small>Toca jugar. Ya pasó a la lista de jugadas.</small>
     <strong id="ganador"></strong>
     <div>
-      <button id="marcar" class="primario">Marcar como jugada</button>
-      <button id="otra">Girar otra vez</button>
+      <button id="rGano">Ganada</button>
+      <button id="rPerdio">Perdida</button>
+      <button id="otra">Deshacer y girar otra vez</button>
     </div>
   </div>
 </div>
@@ -88,65 +94,76 @@ li em{display:block;color:var(--mut);font-style:normal;font-size:14px}
    No olvides la coma al final de cada línea.
    ============================================================ */
 const OPCIONES = [
-  "Compe pero puros duelistas",
-  "Compe pero hacemos ruleta",
-  "Compe pero puros controladores",
   "Compe pero puros centinelas",
-  "Compe pero puros iniciadores",
   "Compe pero solo pistolas",
   "Compe pero solo Sheriff",
-  "Compe pero el chat elige el agente",
   "Compe pero sin usar habilidades",
   "Compe pero con la mira que pase el chat",
-  "Compe pero sin mira",
   "Compe pero sin recargar",
   "Compe pero sin usar la habilidad definitiva",
   "Compe pero solo a cuchillo",
-  "Compe pero solo a un site", 
+  "Compe pero solo a un site",
   "Compe pero sensibilidad al doble",
   "Compe pero sin sonido",
   "Compe pero usamos la sensibilidad del chat",
   "Compe pero con la sensibilidad el doble de baja",
   "Compe pero con la sensibilidad de un jugador",
-  "Compe pero sin repetir arma (por bando)",
   "Compe pero siempre forzamos compra de armas",
   "Compe pero puro flash",
-  "Compe pero puro humo",
-  "Compe pero equipo monocromo (mismo color de ropa)",
   "Compe pero sin comunicarnos",
   "Compe pero lanchita no juega",
   "Compe pero en el peor servidor",
-  "Compe pero con el mause invertido",
-  "Compe pero cada KILL son 20 fps menos (test)",
-
-
-
+  "Compe pero cada muerte son 10 fps menos (test)",
 ];
 
-/* Reglas que ya se jugaron antes de usar la página.
-   Solo se usan la primera vez que se abre en un navegador. 
-   "Compe pero puros iniciadores"
-   "Compe pero sin repetir arma (por bando)"
-    "Compe pero sin mira"
-   */
+/* ============================================================
+   DIRECTOS ANTERIORES (lo que ya se jugó antes de usar la página)
+   - fecha: el texto que se ve debajo de la regla ("Directo 1" o una fecha)
+   - resultado: "gano", "perdio" o null si todavía no lo anotas
+   Cada vez que abres la página, las que falten se agregan solas.
+   ============================================================ */
 const JUGADAS_DE_INICIO = [
-  "Compe pero puros duelistas",
-  "Compe pero hacemos ruleta",
+  // Directo 1
+  {texto:"Compe pero puros duelistas",                         fecha:"Directo 1", resultado:null},
+  {texto:"Compe pero hacemos ruleta",                          fecha:"Directo 1", resultado:null},
+  {texto:"Compe pero solo con agentes que tengan algo rojo",   fecha:"Directo 1", resultado:null},
+  // Directo 2
+  {texto:"Compe pero puros iniciadores",                       fecha:"Directo 2", resultado:null},
+  {texto:"Compe pero sin mira",                                fecha:"Directo 2", resultado:null},
+  {texto:"Compe pero sin repetir arma (por bando)",            fecha:"Directo 2", resultado:null},
+  // Directo 3
+  {texto:"Compe pero el chat elige el agente",                 fecha:"Directo 3", resultado:null},
+  {texto:"Compe pero con el mouse invertido",                  fecha:"Directo 3", resultado:null},
+  {texto:"Compe pero puros controladores",                     fecha:"Directo 3", resultado:null},
 ];
 
 const KEY = "ruleta-compes-v1";
+const DURACION = 8000;   // duración del giro en milisegundos (8000 = 8 segundos)
+const hoy = () => new Date().toLocaleDateString("es-MX");
+const esBase = t => JUGADAS_DE_INICIO.some(b => b.texto === t);
 const $ = id => document.getElementById(id);
 const reducir = matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 let jugadas = cargar();   // [{texto, fecha}]
-let rot = 0, girando = false, ganador = null;
+let rot = 0, girando = false, ganador = null, ultimaRueda = [];
 
 function cargar(){
+  let d = [];
   try{
     const r = localStorage.getItem(KEY);
-    if(r){ const d = JSON.parse(r); if(Array.isArray(d)) return d; }
+    if(r){ const x = JSON.parse(r); if(Array.isArray(x)) d = x; }
   }catch(e){}
-  return JUGADAS_DE_INICIO.map(t => ({texto:t, fecha:null}));
+  return unirBase(d);
+}
+/* Agrega los directos anteriores que falten y completa fecha/resultado vacíos.
+   No pisa lo que ya anotaste en este navegador. */
+function unirBase(d){
+  const faltan = JUGADAS_DE_INICIO.filter(b => !d.some(j => j.texto === b.texto)).map(b => ({...b}));
+  d.forEach(e => {
+    const b = JUGADAS_DE_INICIO.find(x => x.texto === e.texto);
+    if(b){ if(!e.fecha) e.fecha = b.fecha; if(!e.resultado) e.resultado = b.resultado; }
+  });
+  return [...faltan, ...d];
 }
 function guardar(){ try{ localStorage.setItem(KEY, JSON.stringify(jugadas)); }catch(e){} }
 const pendientes = () => OPCIONES.filter(o => !jugadas.some(j => j.texto === o));
@@ -193,36 +210,47 @@ function girar(){
   const n = p.length, a = Math.PI*2/n, w = Math.floor(Math.random()*n);
   const deseado = -Math.PI/2 - (w + .5)*a + (Math.random() - .5)*a*.7;
   const vuelta = Math.PI*2;
-  const delta = (((deseado - rot) % vuelta) + vuelta) % vuelta + vuelta*(5 + Math.floor(Math.random()*3));
-  const r0 = rot, dur = reducir ? 1000 : 5200, t0 = performance.now();
+  const delta = (((deseado - rot) % vuelta) + vuelta) % vuelta + vuelta*(7 + Math.floor(Math.random()*3));
+  const r0 = rot, dur = reducir ? 1000 : DURACION, t0 = performance.now();
   (function paso(t){
     const k = Math.min(1, (t - t0)/dur);
     rot = r0 + delta*(1 - Math.pow(1 - k, 3));
     dibujar(p);
     if(k < 1){ requestAnimationFrame(paso); }
     else{
-      girando = false; ganador = p[w]; rot = rot % vuelta;
+      girando = false; ganador = p[w]; ultimaRueda = p; rot = rot % vuelta;
+      jugadas.push({texto:ganador, fecha:hoy(), resultado:null}); guardar();
       $("ganador").textContent = ganador; $("resultado").style.display = "block";
-      $("girar").disabled = false;
+      render();
     }
   })(t0);
 }
 function ocultar(){ ganador = null; $("resultado").style.display = "none"; }
 
 /* ---------- Listas ---------- */
-function fila(texto, sub, etiqueta, fn, clase){
+function fila(texto, sub, etiqueta, fn, clase, extras = []){
   const li = document.createElement("li"); if(clase) li.className = clase;
   const d = document.createElement("div"), s = document.createElement("span");
   s.textContent = texto; d.appendChild(s);
   if(sub){ const e = document.createElement("em"); e.textContent = sub; d.appendChild(e); }
-  const b = document.createElement("button"); b.textContent = etiqueta; b.onclick = fn;
-  li.append(d, b); return li;
+  const bs = document.createElement("div"); bs.className = "btns"; bs.append(...extras);
+  if(etiqueta){ const b = document.createElement("button"); b.textContent = etiqueta; b.onclick = fn; bs.append(b); }
+  li.append(d, bs); return li;
+}
+/* Botón de resultado: si ya está activo, al tocarlo de nuevo se quita */
+function resBtn(i, valor, txt){
+  const b = document.createElement("button"), on = jugadas[i].resultado === valor;
+  b.textContent = txt; b.setAttribute("aria-pressed", on);
+  if(on) b.className = "on-" + valor;
+  b.onclick = () => { jugadas[i].resultado = on ? null : valor; guardar(); render(); };
+  return b;
 }
 function vacio(ul, msg){ const d = document.createElement("div"); d.className = "vacio"; d.textContent = msg; ul.replaceWith(d); d.id = ul.id; }
 
 function render(){
   const p = pendientes();
-  $("nPend").textContent = p.length; $("nJug").textContent = jugadas.length;
+  const g = jugadas.filter(j => j.resultado === "gano").length, pe = jugadas.filter(j => j.resultado === "perdio").length;
+  $("nPend").textContent = p.length; $("nJug").textContent = `${jugadas.length} (${g} ganadas, ${pe} perdidas)`;
   ["listaPend","listaJug"].forEach(id => {
     const el = $(id);
     if(el.tagName !== "UL"){ const ul = document.createElement("ul"); ul.id = id; el.replaceWith(ul); }
@@ -230,25 +258,40 @@ function render(){
   const lp = $("listaPend"), lj = $("listaJug");
   lp.innerHTML = ""; lj.innerHTML = "";
   p.forEach(t => lp.appendChild(fila(t, "", "Marcar jugada", () => marcar(t))));
-  jugadas.map((j,i) => [j,i]).reverse().forEach(([j,i]) =>
-    lj.appendChild(fila(j.texto, j.fecha, "Devolver", () => { jugadas.splice(i,1); guardar(); ocultar(); render(); }, "jugada")));
+  jugadas.map((j,i) => [j,i]).reverse().forEach(([j,i]) => {
+    const est = {gano:"Ganada", perdio:"Perdida"}[j.resultado];
+    lj.appendChild(fila(j.texto, [j.fecha, est].filter(Boolean).join(" · "), esBase(j.texto) ? null : "Devolver",
+      () => { jugadas.splice(i,1); guardar(); ocultar(); render(); },
+      "jugada " + (est ? j.resultado : ""), [resBtn(i,"gano","Ganada"), resBtn(i,"perdio","Perdida")]));
+  });
   if(!p.length) vacio(lp, "No quedan pendientes. Agrega reglas en OPCIONES o reinicia el historial.");
   if(!jugadas.length) vacio(lj, "Todavía no se ha jugado ninguna.");
   $("girar").disabled = girando || !p.length;
-  if(!girando) dibujar(p);
+  if(!girando) dibujar(ganador ? ultimaRueda : p);
+  const ji = jugadas.findIndex(j => j.texto === ganador), rv = ji >= 0 ? jugadas[ji].resultado : null;
+  $("rGano").className = rv === "gano" ? "on-gano" : ""; $("rPerdio").className = rv === "perdio" ? "on-perdio" : "";
 }
 
 function marcar(t){
   if(!t || jugadas.some(j => j.texto === t)) return;
-  jugadas.push({texto:t, fecha:new Date().toLocaleDateString("es-MX")});
-  guardar(); if(ganador === t) ocultar(); render();
+  jugadas.push({texto:t, fecha:hoy(), resultado:null});
+  guardar(); ocultar(); render();
 }
 
 /* ---------- Eventos ---------- */
 $("girar").onclick = girar;
-$("otra").onclick = girar;
-$("marcar").onclick = () => marcar(ganador);
-$("reiniciar").onclick = () => { if(confirm("¿Borrar todo el historial de reglas jugadas?")){ jugadas = []; guardar(); ocultar(); render(); } };
+$("otra").onclick = () => {
+  const i = jugadas.findIndex(j => j.texto === ganador);
+  if(i >= 0) jugadas.splice(i,1);
+  guardar(); render(); girar();
+};
+const marcarRes = v => {
+  const i = jugadas.findIndex(j => j.texto === ganador); if(i < 0) return;
+  jugadas[i].resultado = jugadas[i].resultado === v ? null : v; guardar(); render();
+};
+$("rGano").onclick = () => marcarRes("gano");
+$("rPerdio").onclick = () => marcarRes("perdio");
+$("reiniciar").onclick = () => { if(confirm("¿Borrar el historial guardado en este navegador? Los directos anteriores del código se conservan.")){ jugadas = unirBase([]); guardar(); ocultar(); render(); } };
 $("exportar").onclick = () => {
   const a = document.createElement("a");
   a.href = URL.createObjectURL(new Blob([JSON.stringify({jugadas}, null, 2)], {type:"application/json"}));
@@ -260,7 +303,7 @@ $("archivo").onchange = e => {
   f.text().then(txt => {
     const d = JSON.parse(txt), arr = Array.isArray(d) ? d : d.jugadas;
     if(!Array.isArray(arr) || !arr.every(x => x && typeof x.texto === "string")) throw new Error("formato");
-    jugadas = arr.map(x => ({texto:x.texto, fecha:x.fecha || null}));
+    jugadas = unirBase(arr.map(x => ({texto:x.texto, fecha:x.fecha || null, resultado:["gano","perdio"].includes(x.resultado) ? x.resultado : null})));
     guardar(); ocultar(); render();
   }).catch(() => alert("No se pudo leer el archivo. Usa un historial exportado desde esta página."))
     .finally(() => { e.target.value = ""; });
