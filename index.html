@@ -56,15 +56,32 @@ input[type=range]{accent-color:var(--red);vertical-align:middle}
 .quien button{font-size:12px;padding:1px 9px;border-radius:99px;color:var(--mut)}
 .quien button.on{background:var(--txt);border-color:var(--txt);color:var(--bg)}
 #equipo{max-width:560px;margin:30px auto 0}
-.miembro{background:var(--panel);padding:10px 12px;border-bottom:1px solid var(--line)}
-.mh{display:flex;justify-content:space-between;align-items:baseline;gap:8px;flex-wrap:wrap}
-.mh strong{font:700 22px/1.1 "Barlow Condensed",Impact,sans-serif}
-.mh span{color:var(--mut);font-size:14px}
-.ins{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
-.ins em{color:var(--mut);font-style:normal;font-size:14px}
-.ins span{display:inline-block;max-width:100%;padding:2px 10px;border-radius:99px;font-size:13px;background:#1F2B38;border:1px solid var(--line);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.ins .ins-gano{border-color:#4CE3A4;color:#4CE3A4}
-.ins .ins-perdio{border-color:var(--red);color:#FF7A85}
+.leyenda{margin:-4px 0 10px;color:var(--mut);font-size:13px}
+.leyenda i{display:inline-block;width:9px;height:9px;border-radius:2px;margin:0 4px 0 12px;background:#566574}
+.leyenda i:first-child{margin-left:0}
+.leyenda i.gano{background:#4CE3A4}.leyenda i.perdio{background:var(--red)}
+#listaEq details{background:var(--panel);border-bottom:1px solid var(--line)}
+#listaEq summary{display:grid;grid-template-columns:minmax(80px,120px) 1fr auto;gap:12px;align-items:center;padding:9px 12px;cursor:pointer;list-style:none}
+#listaEq summary::-webkit-details-marker{display:none}
+#listaEq summary:hover{background:#1F2D3A}
+.nom{font:700 20px/1 "Barlow Condensed",Impact,sans-serif;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tira{display:flex;gap:3px;flex-wrap:wrap;align-items:flex-end;min-height:18px;color:var(--mut);font-size:13px}
+.tira i{display:block;width:10px;height:5px;border-radius:2px;background:#566574}
+.tira i.gano{height:18px;background:#4CE3A4}
+.tira i.perdio{height:10px;background:var(--red)}
+.rec{white-space:nowrap;text-align:right}
+.rec b{font:700 18px "Barlow Condensed",Impact,sans-serif}
+.rec small{color:var(--mut);margin-left:6px;font-size:13px}
+.detalle{padding:0 12px 10px;font-size:14px;color:var(--mut)}
+.detalle div{padding:2px 0}
+.detalle .gano{color:#4CE3A4}.detalle .perdio{color:#FF7A85}
+.qd summary{color:var(--mut);font-size:13px;cursor:pointer;margin-top:4px}
+#resultado #miniWrap{display:none;margin-top:12px;border-top:1px solid var(--line);padding-top:12px;text-align:center}
+#resultado #miniWrap.ver{display:block}
+.mini{position:relative;width:min(100%,240px);margin:8px auto 10px}
+.minipin{position:absolute;top:-3px;left:50%;transform:translateX(-50%);width:0;height:0;border-left:10px solid transparent;border-right:10px solid transparent;border-top:20px solid var(--red)}
+#resultado #elegido{margin:8px 0 0}
+@media(max-width:520px){#listaEq summary{grid-template-columns:1fr auto}.tira{grid-column:1/-1;order:3}}
 .acciones{display:flex;gap:8px;flex-wrap:wrap}
 </style>
 </head>
@@ -96,6 +113,12 @@ input[type=range]{accent-color:var(--red);vertical-align:middle}
     <small>Toca jugar. Ya pasó a la lista de jugadas.</small>
     <strong id="ganador"></strong>
     <div id="quienCard"></div>
+    <div id="miniWrap">
+      <small id="miniPreg"></small>
+      <div class="mini"><canvas id="mini" width="480" height="480" role="img" aria-label="Ruleta de jugadores"></canvas><div class="minipin"></div></div>
+      <button id="girarMini" class="primario">Girar jugadores</button>
+      <strong id="elegido"></strong>
+    </div>
     <div>
       <button id="rGano">Ganada</button>
       <button id="rPerdio">Perdida</button>
@@ -105,6 +128,7 @@ input[type=range]{accent-color:var(--red);vertical-align:middle}
 
   <section id="equipo">
     <h2>Integrantes</h2>
+    <p class="leyenda"><i class="gano"></i>ganada<i class="perdio"></i>perdida<i></i>sin resultado. Toca un nombre para ver el detalle.</p>
     <div id="listaEq"></div>
   </section>
 </div>
@@ -163,6 +187,15 @@ const OPCIONES = [
 const MIEMBROS = ["LanchitaFeliz", "Krmen", "Jimis","Abraham","Gabo","Bob","Rodri","Deltacastro"];
 
 /* ============================================================
+   REGLAS QUE ELIGEN A UN JUGADOR: al salir una de estas reglas aparece
+   una mini ruleta con los que jugaron esa compe.
+   Formato:  "texto exacto de la regla": "pregunta que se muestra",
+   ============================================================ */
+const REGLAS_ELIGE_JUGADOR = {
+  "Compe pero con la sensibilidad de un jugador": "¿Quién pone la sensibilidad?",
+};
+
+/* ============================================================
    DIRECTOS ANTERIORES (lo que ya se jugó antes de usar la página)
    - fecha: el texto que se ve debajo de la regla ("Directo 1" o una fecha)
    - resultado: "gano", "perdio" o null si todavía no lo anotas
@@ -170,30 +203,33 @@ const MIEMBROS = ["LanchitaFeliz", "Krmen", "Jimis","Abraham","Gabo","Bob","Rodr
      Si lo omites, cuentan todos los integrantes.
    Cada vez que abres la página, las que falten se agregan solas.
    ============================================================ */
-
-  
-/* ============================================================
-   DIRECTOS ANTERIORES (lo que ya se jugó antes de usar la página)
-   - fecha: el texto que se ve debajo de la regla ("Directo 1" o una fecha)
-   - resultado: "gano", "perdio" o null si todavía no lo anotas
-   Cada vez que abres la página, las que falten se agregan solas.
-   ============================================================ */
 const JUGADAS_DE_INICIO = [
   // Directo 1
-  {texto:"Compe pero puros duelistas",                         fecha:"Directo 1", resultado:"gano"},
-  {texto:"Compe pero hacemos ruleta",                          fecha:"Directo 1", resultado:"gano"},
-  {texto:"Compe pero solo con agentes que tengan algo rojo",   fecha:"Directo 1", resultado:"perdio"},
+  {texto:"Compe pero puros duelistas", fecha:"Directo 1", resultado:"gano",
+   participantes:["LanchitaFeliz","Krmen","Jimis","Abraham","Gabo","Bob","Rodri","Deltacastro"]},
+  {texto:"Compe pero hacemos ruleta", fecha:"Directo 1", resultado:"gano",
+   participantes:["LanchitaFeliz","Krmen","Jimis","Abraham","Gabo","Bob","Rodri","Deltacastro"]},
+  {texto:"Compe pero solo con agentes que tengan algo rojo", fecha:"Directo 1", resultado:"perdio",
+   participantes:["LanchitaFeliz","Krmen","Jimis","Abraham","Gabo","Bob","Rodri","Deltacastro"]},
   // Directo 2
-  {texto:"Compe pero puros iniciadores",                       fecha:"Directo 2", resultado:"gano"},
-  {texto:"Compe pero sin mira",                                fecha:"Directo 2", resultado:"gano"},
-  {texto:"Compe pero sin repetir arma (por bando)",            fecha:"Directo 2", resultado:"gano"},
+  {texto:"Compe pero puros iniciadores", fecha:"Directo 2", resultado:"gano",
+   participantes:["LanchitaFeliz","Krmen","Jimis","Abraham","Gabo","Bob","Rodri","Deltacastro"]},
+  {texto:"Compe pero sin mira", fecha:"Directo 2", resultado:"gano",
+   participantes:["LanchitaFeliz","Krmen","Jimis","Abraham","Gabo","Bob","Rodri","Deltacastro"]},
+  {texto:"Compe pero sin repetir arma (por bando)", fecha:"Directo 2", resultado:"gano",
+   participantes:["LanchitaFeliz","Krmen","Jimis","Abraham","Gabo","Bob","Rodri","Deltacastro"]},
   // Directo 3
-  {texto:"Compe pero el chat elige el agente",                 fecha:"Directo 3", resultado:"gano"},
-  {texto:"Compe pero con el mouse invertido",                  fecha:"Directo 3", resultado:"perdio"},
-  {texto:"Compe pero puros controladores",                     fecha:"Directo 3", resultado:"gano"},
+  {texto:"Compe pero el chat elige el agente", fecha:"Directo 3", resultado:"gano",
+   participantes:["LanchitaFeliz","Krmen","Jimis","Abraham","Gabo","Bob","Rodri","Deltacastro"]},
+  {texto:"Compe pero con el mouse invertido", fecha:"Directo 3", resultado:"perdio",
+   participantes:["LanchitaFeliz","Krmen","Jimis","Abraham","Gabo","Bob","Rodri","Deltacastro"]},
+  {texto:"Compe pero puros controladores", fecha:"Directo 3", resultado:"gano",
+   participantes:["LanchitaFeliz","Krmen","Jimis","Abraham","Gabo","Bob","Rodri","Deltacastro"]},
 ];
+
 const KEY = "ruleta-compes-v1";
 const DURACION = 8000;   // duración del giro en milisegundos (8000 = 8 segundos)
+const DURACION_MINI = 4500;   // duración del giro de la mini ruleta
 const hoy = () => new Date().toLocaleDateString("es-MX");
 const esBase = t => JUGADAS_DE_INICIO.some(b => b.texto === t);
 
@@ -237,13 +273,18 @@ function cargar(){
 function unirBase(d){
   d.forEach(e => {
     const b = JUGADAS_DE_INICIO.find(x => x.texto === e.texto);
-    if(b){ if(!e.fecha) e.fecha = b.fecha; if(!e.resultado) e.resultado = b.resultado; }
-    if(!Array.isArray(e.participantes)) e.participantes = [...((b && b.participantes) || MIEMBROS)];
+    if(b){
+      if(!e.fecha) e.fecha = b.fecha;
+      if(b.resultado) e.resultado = b.resultado;                  // lo escrito en el código manda
+      if(b.participantes) e.participantes = [...b.participantes]; // lo escrito en el código manda
+    }
+    if(!Array.isArray(e.participantes)) e.participantes = [...MIEMBROS];
   });
   const faltan = JUGADAS_DE_INICIO.filter(b => !d.some(j => j.texto === b.texto))
     .map(b => ({...b, participantes:[...(b.participantes || MIEMBROS)]}));
   return [...faltan, ...d];
 }
+
 function guardar(){ try{ localStorage.setItem(KEY, JSON.stringify(jugadas)); }catch(e){} }
 const pendientes = () => OPCIONES.filter(o => !jugadas.some(j => j.texto === o));
 
@@ -309,6 +350,61 @@ function girar(){
 }
 function ocultar(){ ganador = null; $("resultado").style.display = "none"; }
 
+/* ---------- Mini ruleta de jugadores ---------- */
+const mcv = $("mini"), mctx = mcv.getContext("2d");
+let rotM = 0, girandoM = false;
+
+function dibujarMini(items){
+  const S = mcv.width, c = S/2, R = c - 6, n = items.length;
+  mctx.clearRect(0,0,S,S);
+  if(!n){
+    mctx.beginPath(); mctx.arc(c,c,R,0,Math.PI*2); mctx.fillStyle = "#1F2B38"; mctx.fill();
+    mctx.fillStyle = "#8B97A3"; mctx.textAlign = "center"; mctx.textBaseline = "middle";
+    mctx.font = '700 34px "Barlow Condensed",Impact,sans-serif'; mctx.fillText("Sin jugadores", c, c);
+    return;
+  }
+  const a = Math.PI*2/n;
+  items.forEach((t,i) => {
+    let k = i % 3; if(i === n-1 && k === 0 && n > 1) k = 3;
+    const [bg,fg] = COL[k], s0 = rotM + i*a;
+    mctx.beginPath(); mctx.moveTo(c,c); mctx.arc(c,c,R,s0,s0+a); mctx.closePath(); mctx.fillStyle = bg; mctx.fill();
+    mctx.save(); mctx.translate(c,c); mctx.rotate(s0 + a/2);
+    mctx.fillStyle = fg; mctx.textAlign = "right"; mctx.textBaseline = "middle";
+    let fs = Math.max(16, Math.min(40, R*a*.3));
+    const f = () => mctx.font = `700 ${fs}px "Barlow Condensed",Impact,sans-serif`; f();
+    while(mctx.measureText(t).width > R - 60 && fs > 16){ fs -= 2; f(); }
+    mctx.fillText(t, R - 18, 0); mctx.restore();
+  });
+  mctx.beginPath(); mctx.arc(c,c,R,0,Math.PI*2); mctx.lineWidth = 5; mctx.strokeStyle = "#0F1923"; mctx.stroke();
+  mctx.beginPath(); mctx.arc(c,c,26,0,Math.PI*2); mctx.fillStyle = "#0F1923"; mctx.fill();
+  mctx.lineWidth = 4; mctx.strokeStyle = "#FF4655"; mctx.stroke();
+}
+
+function girarMini(){
+  const texto = ganador, ji = jugadas.findIndex(j => j.texto === texto);
+  if(ji < 0 || girandoM || girando) return;
+  const items = [...(jugadas[ji].participantes || [])]; if(!items.length) return;
+  girandoM = true; audio(); $("girarMini").disabled = true;
+  const n = items.length, a = Math.PI*2/n, w = Math.floor(Math.random()*n), V = Math.PI*2;
+  const deseado = -Math.PI/2 - (w + .5)*a + (Math.random() - .5)*a*.7;
+  const delta = (((deseado - rotM) % V) + V) % V + V*(5 + Math.floor(Math.random()*3));
+  const r0 = rotM, dur = reducir ? 800 : DURACION_MINI, t0 = performance.now();
+  let ult = -1;
+  (function paso(t){
+    const k = Math.min(1, (t - t0)/dur);
+    rotM = r0 + delta*(1 - Math.pow(1 - k, 3));
+    const idx = Math.floor((((-Math.PI/2 - rotM) % V) + V) % V / a);
+    if(idx !== ult){ ult = idx; tick(); }
+    dibujarMini(items);
+    if(k < 1){ requestAnimationFrame(paso); }
+    else{
+      girandoM = false; rotM = rotM % V;
+      const e = jugadas.find(j => j.texto === texto); if(e){ e.jugador = items[w]; guardar(); }
+      fanfarria(); render();
+    }
+  })(t0);
+}
+
 /* ---------- Listas ---------- */
 function fila(texto, sub, etiqueta, fn, clase, extras = [], debajo = null){
   const li = document.createElement("li"); if(clase) li.className = clase;
@@ -328,45 +424,56 @@ function resBtn(i, valor, txt){
   b.onclick = () => { jugadas[i].resultado = on ? null : valor; guardar(); render(); };
   return b;
 }
-/* Quién jugó una compe: botones para activar o quitar a cada integrante */
-function chips(i){
-  const w = document.createElement("div"), l = document.createElement("small");
-  w.className = "quien"; l.textContent = "Jugaron"; w.appendChild(l);
+/* Quién jugó una compe. En la lista va plegado; en la tarjeta del resultado, abierto */
+const abiertosQ = new Set(), abiertos = new Set();
+function chips(i, plano){
+  const j = jugadas[i], w = document.createElement("div"); w.className = "quien";
   MIEMBROS.forEach(m => {
-    const b = document.createElement("button"), on = (jugadas[i].participantes || []).includes(m);
+    const b = document.createElement("button"), on = (j.participantes || []).includes(m);
     b.textContent = m; b.setAttribute("aria-pressed", on); if(on) b.className = "on";
     b.onclick = () => {
-      const a = jugadas[i].participantes || (jugadas[i].participantes = []), k = a.indexOf(m);
+      const a = j.participantes || (j.participantes = []), k = a.indexOf(m);
       if(k < 0) a.push(m); else a.splice(k,1);
       guardar(); render();
     };
     w.appendChild(b);
   });
-  return w;
+  if(plano){ const l = document.createElement("small"); l.textContent = "Jugaron"; w.prepend(l); return w; }
+  const d = document.createElement("details"), sm = document.createElement("summary"), c = (j.participantes || []).length;
+  d.className = "qd"; if(abiertosQ.has(j.texto)) d.open = true;
+  d.ontoggle = () => { if(d.open) abiertosQ.add(j.texto); else abiertosQ.delete(j.texto); };
+  sm.textContent = c === MIEMBROS.length ? "Jugaron: todos" : `Jugaron: ${c} de ${MIEMBROS.length}`;
+  d.append(sm, w); return d;
 }
 
-/* Panel de integrantes con sus insignias */
+/* Panel de integrantes: ranking con una tira de resultados por persona.
+   Barra alta = ganada, baja = perdida, mínima = sin resultado. */
 function renderEquipo(){
   const cont = $("listaEq"); cont.replaceChildren();
   $("equipo").style.display = MIEMBROS.length ? "" : "none";
-  MIEMBROS.forEach(m => {
+  const corto = t => t.replace(/^Compe pero /i,"");
+  MIEMBROS.map((m,k) => {
     const mias = jugadas.filter(j => (j.participantes || []).includes(m));
-    const g = mias.filter(j => j.resultado === "gano").length, pe = mias.filter(j => j.resultado === "perdio").length;
-    const card = document.createElement("div"); card.className = "miembro";
-    const h = document.createElement("div"); h.className = "mh";
-    const n = document.createElement("strong"); n.textContent = m;
-    const st = document.createElement("span"); st.textContent = `${mias.length} jugadas, ${g} ganadas, ${pe} perdidas`;
-    h.append(n, st);
-    const ins = document.createElement("div"); ins.className = "ins";
-    if(!mias.length){ const v = document.createElement("em"); v.textContent = "Todavía sin compes."; ins.appendChild(v); }
+    return {m, k, mias, g:mias.filter(j => j.resultado === "gano").length, pe:mias.filter(j => j.resultado === "perdio").length};
+  }).sort((a,b) => b.g - a.g || a.pe - b.pe || a.k - b.k).forEach(({m, mias, g, pe}) => {
+    const d = document.createElement("details"); if(abiertos.has(m)) d.open = true;
+    d.ontoggle = () => { if(d.open) abiertos.add(m); else abiertos.delete(m); };
+    const sm = document.createElement("summary"), n = document.createElement("span"), tira = document.createElement("div"), rc = document.createElement("span");
+    n.className = "nom"; n.textContent = m;
+    tira.className = "tira";
+    if(!mias.length) tira.textContent = "Sin compes";
+    mias.forEach(j => { const b = document.createElement("i"); b.className = j.resultado || ""; b.title = corto(j.texto); tira.appendChild(b); });
+    const tot = g + pe, b = document.createElement("b"), pc = document.createElement("small");
+    rc.className = "rec"; b.textContent = `${g}–${pe}`; pc.textContent = tot ? Math.round(g/tot*100) + "%" : "—"; rc.append(b, pc);
+    sm.append(n, tira, rc);
+    const det = document.createElement("div"); det.className = "detalle";
+    if(!mias.length) det.textContent = "Todavía sin compes.";
     mias.forEach(j => {
-      const b = document.createElement("span");
-      b.className = j.resultado ? "ins-" + j.resultado : "";
-      b.title = j.texto;
-      b.textContent = (j.resultado === "gano" ? "✓ " : j.resultado === "perdio" ? "✗ " : "") + j.texto.replace(/^Compe pero /i,"");
-      ins.appendChild(b);
+      const r = document.createElement("div"); r.className = j.resultado || "";
+      r.textContent = (j.resultado === "gano" ? "✓ " : j.resultado === "perdio" ? "✗ " : "· ") + corto(j.texto);
+      det.appendChild(r);
     });
-    card.append(h, ins); cont.appendChild(card);
+    d.append(sm, det); cont.appendChild(d);
   });
 }
 
@@ -386,7 +493,7 @@ function render(){
   p.forEach(t => lp.appendChild(fila(t, "", "Marcar jugada", () => marcar(t))));
   jugadas.map((j,i) => [j,i]).reverse().forEach(([j,i]) => {
     const est = {gano:"Ganada", perdio:"Perdida"}[j.resultado];
-    lj.appendChild(fila(j.texto, [j.fecha, est].filter(Boolean).join(" · "), esBase(j.texto) ? null : "Devolver",
+    lj.appendChild(fila(j.texto, [j.fecha, est, j.jugador ? "Elegido: " + j.jugador : ""].filter(Boolean).join(" · "), esBase(j.texto) ? null : "Devolver",
       () => { jugadas.splice(i,1); guardar(); ocultar(); render(); },
       "jugada " + (est ? j.resultado : ""), [resBtn(i,"gano","Ganada"), resBtn(i,"perdio","Perdida")],
       MIEMBROS.length ? chips(i) : null));
@@ -398,7 +505,16 @@ function render(){
   const ji = jugadas.findIndex(j => j.texto === ganador), rv = ji >= 0 ? jugadas[ji].resultado : null;
   $("rGano").className = rv === "gano" ? "on-gano" : ""; $("rPerdio").className = rv === "perdio" ? "on-perdio" : "";
   const qc = $("quienCard"); qc.replaceChildren();
-  if(ji >= 0 && MIEMBROS.length) qc.appendChild(chips(ji));
+  if(ji >= 0 && MIEMBROS.length) qc.appendChild(chips(ji, true));
+  const pregunta = ji >= 0 && REGLAS_ELIGE_JUGADOR[ganador];
+  $("miniWrap").classList.toggle("ver", !!pregunta);
+  if(pregunta){
+    const partes = jugadas[ji].participantes || [];
+    $("miniPreg").textContent = pregunta;
+    if(!girandoM) dibujarMini(partes);
+    $("girarMini").disabled = girandoM || !partes.length;
+    $("elegido").textContent = jugadas[ji].jugador ? "Elegido: " + jugadas[ji].jugador : "";
+  }
   renderEquipo();
 }
 
@@ -410,6 +526,7 @@ function marcar(t){
 
 /* ---------- Eventos ---------- */
 $("girar").onclick = girar;
+$("girarMini").onclick = girarMini;
 $("otra").onclick = () => {
   const i = jugadas.findIndex(j => j.texto === ganador);
   if(i >= 0) jugadas.splice(i,1);
@@ -433,7 +550,7 @@ $("archivo").onchange = e => {
   f.text().then(txt => {
     const d = JSON.parse(txt), arr = Array.isArray(d) ? d : d.jugadas;
     if(!Array.isArray(arr) || !arr.every(x => x && typeof x.texto === "string")) throw new Error("formato");
-    jugadas = unirBase(arr.map(x => ({texto:x.texto, fecha:x.fecha || null, resultado:["gano","perdio"].includes(x.resultado) ? x.resultado : null, participantes:Array.isArray(x.participantes) ? x.participantes.filter(n => typeof n === "string") : null})));
+    jugadas = unirBase(arr.map(x => ({texto:x.texto, fecha:x.fecha || null, resultado:["gano","perdio"].includes(x.resultado) ? x.resultado : null, participantes:Array.isArray(x.participantes) ? x.participantes.filter(n => typeof n === "string") : null, jugador:typeof x.jugador === "string" ? x.jugador : undefined})));
     guardar(); ocultar(); render();
   }).catch(() => alert("No se pudo leer el archivo. Usa un historial exportado desde esta página."))
     .finally(() => { e.target.value = ""; });
